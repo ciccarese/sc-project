@@ -72,7 +72,7 @@ main{position:relative;overflow:hidden}
     <h2>1 · Cerchi da STEP</h2>
     <div id="drop"><b>Trascina qui lo .stp</b> o clicca per sceglierlo<br><small>3 cerchi: 2 ingressi + 1 uscita</small></div>
     <input type="file" id="file" accept=".stp,.step,.STP,.STEP" hidden>
-    <div class="row"><button id="demo">Usa esempio</button><button class="link" id="demoStp">scarica STEP di esempio con 3 cerchi</button></div>
+    <div class="row"><button id="demo">Usa Test per Y</button><button class="link" id="demoStp">scarica lo STEP dei 3 cerchi di esempio</button></div>
     <div id="circInfo" style="margin-top:10px"></div>
   </section>
 
@@ -2052,9 +2052,11 @@ document.body.addEventListener('dragover',e=>e.preventDefault());
 document.body.addEventListener('drop',e=>{ e.preventDefault(); const f=e.dataTransfer.files[0]; if(f) readFile(f); });
 
 const nrm = v=>{ const l=Math.hypot(...v); return v.map(x=>x/l); };
-// ingressi complanari (piano x=0), Ø45, 5 mm di distanza tra i tubi
-const DEMO = [ {c:[0,0,25],n:[1,0,0],r:22.5}, {c:[0,0,-25],n:[1,0,0],r:22.5}, {c:[230,0,0],n:[1,0,0],r:27} ];
-$('demo').onclick=()=>setCircles(DEMO.map(c=>({...c})), 'esempio integrato');
+// Y predefinita: i 3 cerchi del file "Test per Y" (Rhino) — uscita Ø55, ingressi Ø52 paralleli a ~5 mm
+const DEMO = [ {c:[-76291.586997,-15618.660621,-175.222708],n:[-0.707106781,-0.707106781,0],r:27.5},
+  {c:[-76418.295451,-15745.643349,-172.64198],n:[0.759425581,0.645520503,-0.081092953],r:26},
+  {c:[-76381.476843,-15789.056789,-173.422227],n:[0.759425581,0.645520503,-0.081092953],r:26} ];
+$('demo').onclick=()=>setCircles(DEMO.map(c=>({...c})), 'Test per Y (predefinito)');
 $('demoStp').onclick=()=>download('cerchi_esempio.stp', circlesSTEP(DEMO));
 function circlesSTEP(cs){
   let id=0; const L=[]; const E=s=>{L.push(`#${++id}=${s};`);return '#'+id;};
@@ -2177,7 +2179,7 @@ $('exp').onclick=()=>{
 window.__Y = { get model(){return model;}, get P(){return P;}, setCircles, rebuild, exportSTEP:()=>Y.exportSTEP(model,'test'), fit, cam:(p,t)=>{camera.position.set(...p);controls.target.set(...t);camera.near=1;camera.updateProjectionMatrix();controls.update();}, render:()=>renderer.render(scene,camera) };
 
 buildControls(); resize();
-setCircles(DEMO.map(c=>({...c})), 'esempio integrato');
+setCircles(DEMO.map(c=>({...c})), 'Test per Y (predefinito)');
 })();
 </script>
 </body>
