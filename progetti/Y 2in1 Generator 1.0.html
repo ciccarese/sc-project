@@ -101,7 +101,7 @@ main{position:relative;overflow:hidden}
     <h2>Vista</h2>
     <div class="checks">
       <label><input type="checkbox" id="vSec"> Sezione</label>
-      <label><input type="checkbox" id="vEdge" checked> Spigoli</label>
+      <label><input type="checkbox" id="vEdge"> Bordi</label>
       <label><input type="checkbox" id="vIC" checked> Linea intersezione</label>
       <label><input type="checkbox" id="vWire"> Wireframe</label>
       <label><input type="checkbox" id="vCirc" checked> Cerchi input</label>
@@ -121,7 +121,7 @@ main{position:relative;overflow:hidden}
   <button id="theme" title="Chiaro / scuro">☀ Chiaro</button>
   <div id="status">Pronto</div>
   <div id="hud"></div>
-  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgEdge" style="background:#ff7a1a"></i>spigoli<i style="background:#38c6d9"></i>intersezione</div>
+  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgEdge" style="background:#55606c"></i>bordi<i style="background:#38c6d9"></i>intersezione</div>
 </main>
 </div>
 
@@ -2114,7 +2114,7 @@ function updateScene(){
   $('lgTube').style.background = '#' + tubeHex.toString(16).padStart(6, '0');
   [matTube,matBlend,matRing].forEach(m=>{ m.wireframe=$('vWire').checked; m.clippingPlanes=$('vSec').checked?[clipPlane]:[]; m.needsUpdate=true; });
   group.add(mesh(pm.tubes,matTube), mesh(pm.blend,matBlend), mesh(pm.rings,matRing));
-  if ($('vEdge').checked) pm.edges.forEach(e => { const l = line(e, 0xff7a1a); l.material.clippingPlanes = $('vSec').checked ? [clipPlane] : []; l.renderOrder = 2; group.add(l); });
+  if ($('vEdge').checked) pm.edges.forEach(e => { const l = line(e, 0x55606c); l.material.clippingPlanes = $('vSec').checked ? [clipPlane] : []; l.renderOrder = 2; group.add(l); });
   if ($('vIC').checked){ group.add(line(pm.icOuter,0x38c6d9)); group.add(line(pm.icInner,0x2a8fa0)); }
   if ($('vCirc').checked) circles.forEach(c=>{ const n=c.n, a=Math.abs(n[0])<0.9?[1,0,0]:[0,1,0];
     const e1=nrm([n[1]*a[2]-n[2]*a[1],n[2]*a[0]-n[0]*a[2],n[0]*a[1]-n[1]*a[0]]), e2=[n[1]*e1[2]-n[2]*e1[1],n[2]*e1[0]-n[0]*e1[2],n[0]*e1[1]-n[1]*e1[0]];
