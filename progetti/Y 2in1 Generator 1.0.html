@@ -101,7 +101,7 @@ main{position:relative;overflow:hidden}
     <h2>Vista</h2>
     <div class="checks">
       <label><input type="checkbox" id="vSec"> Sezione</label>
-      <label><input type="checkbox" id="vBlend"> Evidenzia raccordo</label>
+      <label><input type="checkbox" id="vEdge" checked> Spigoli</label>
       <label><input type="checkbox" id="vIC" checked> Linea intersezione</label>
       <label><input type="checkbox" id="vWire"> Wireframe</label>
       <label><input type="checkbox" id="vCirc" checked> Cerchi input</label>
@@ -121,7 +121,7 @@ main{position:relative;overflow:hidden}
   <button id="theme" title="Chiaro / scuro">☀ Chiaro</button>
   <div id="status">Pronto</div>
   <div id="hud"></div>
-  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgBlend" style="background:#9aa6b2"></i>raccordo<i style="background:#38c6d9"></i>intersezione</div>
+  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgEdge" style="background:#ff7a1a"></i>spigoli<i style="background:#38c6d9"></i>intersezione</div>
 </main>
 </div>
 
@@ -1749,6 +1749,13 @@ function previewMesh(model) {
   ringTris(g.O.c, g.O.n, ...rr(g.O.c, model.brA.r1), pos, idx, 96);
   parts.rings = { pos, idx };
   parts.icOuter = model.outer.IC.map(p => p.X); parts.icInner = model.inner.IC.map(p => p.X);
+  // edges (spigoli) of every generated face: same topology as the STEP export (12 per skin)
+  parts.edges = [];
+  for (const sk of [model.outer, model.inner]) {
+    const G = sk.grids, last = a => a[a.length - 1], col = (g, j) => g.map(r => r[j]);
+    parts.edges.push(G.Ainn[0], last(G.Ainn), col(G.Ainn, 0), col(G.Ainn, G.Ainn[0].length - 1), G.Aout[0], last(G.Aout),
+                     G.Binn[0], last(G.Binn), col(G.Binn, 0), col(G.Binn, G.Binn[0].length - 1), G.Bout[0], last(G.Bout));
+  }
   return parts;
 }
 
@@ -2102,11 +2109,12 @@ function updateScene(){
   const pm=Y.previewMesh(model);
   // raccordo: tono appena più chiaro dei collettori; arancione solo se "Evidenzia raccordo" è attivo
   const light = document.body.classList.contains('light');
-  const tubeHex = light ? 0xc3ccd5 : 0x9aa6b2, blendHex = $('vBlend').checked ? 0xff7a1a : tubeHex;
-  matBlend.color.set(blendHex); matBlend.metalness = $('vBlend').checked ? (light ? 0.15 : 0.35) : matTube.metalness; matBlend.roughness = 0.38;
-  $('lgTube').style.background = '#' + tubeHex.toString(16).padStart(6, '0'); $('lgBlend').style.background = '#' + blendHex.toString(16).padStart(6, '0');
+  const tubeHex = light ? 0xc3ccd5 : 0x9aa6b2;
+  matBlend.color.set(tubeHex); matBlend.metalness = matTube.metalness; matBlend.roughness = matTube.roughness;
+  $('lgTube').style.background = '#' + tubeHex.toString(16).padStart(6, '0');
   [matTube,matBlend,matRing].forEach(m=>{ m.wireframe=$('vWire').checked; m.clippingPlanes=$('vSec').checked?[clipPlane]:[]; m.needsUpdate=true; });
   group.add(mesh(pm.tubes,matTube), mesh(pm.blend,matBlend), mesh(pm.rings,matRing));
+  if ($('vEdge').checked) pm.edges.forEach(e => { const l = line(e, 0xff7a1a); l.material.clippingPlanes = $('vSec').checked ? [clipPlane] : []; l.renderOrder = 2; group.add(l); });
   if ($('vIC').checked){ group.add(line(pm.icOuter,0x38c6d9)); group.add(line(pm.icInner,0x2a8fa0)); }
   if ($('vCirc').checked) circles.forEach(c=>{ const n=c.n, a=Math.abs(n[0])<0.9?[1,0,0]:[0,1,0];
     const e1=nrm([n[1]*a[2]-n[2]*a[1],n[2]*a[0]-n[0]*a[2],n[0]*a[1]-n[1]*a[0]]), e2=[n[1]*e1[2]-n[2]*e1[1],n[2]*e1[0]-n[0]*e1[2],n[0]*e1[1]-n[1]*e1[0]];
@@ -2129,7 +2137,7 @@ function fit(){
 function resize(){ const w=canvas.parentElement.clientWidth,h=canvas.parentElement.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
 window.addEventListener('resize',resize);
 (function loop(){ requestAnimationFrame(loop); key.position.copy(camera.position).add(new THREE.Vector3(80,40,120)); fill.position.set(-camera.position.x,-camera.position.y,camera.position.z*0.3); controls.update(); if (clipPlane.distanceToPoint(camera.position)>0) clipPlane.negate(); renderer.render(scene,camera); })();
-['vSec','vBlend','vIC','vWire','vCirc'].forEach(id=>$(id).onchange=updateScene);
+['vSec','vEdge','vIC','vWire','vCirc'].forEach(id=>$(id).onchange=updateScene);
 $('fit').onclick=fit;
 function setTheme(light){
   document.body.classList.toggle('light',light);
