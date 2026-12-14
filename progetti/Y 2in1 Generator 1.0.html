@@ -2013,7 +2013,7 @@ function setCircles(c, src){
   circles = c;
   const outIdx = Y.guessOutlet(c);
   const ins = [0,1,2].filter(i=>i!==outIdx);
-  P = { outIdx, dA:2*c[ins[0]].r, dB:2*c[ins[1]].r, dO:2*c[outIdx].r, refOuter:true, t:1.5,
+  P = { outIdx, dA:2*c[ins[0]].r, dB:2*c[ins[1]].r, dO:2*c[outIdx].r, refOuter:true, t:0.8,
         curvIn:0.4, curvOut:0.35, setback:10, tension:0.8, mode:(P&&P.mode)||'g1', autoR:true, radius:2 };
   setDiamRanges();
   syncControls(); renderCircInfo(c); rebuild(true);
