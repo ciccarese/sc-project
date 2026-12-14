@@ -121,7 +121,7 @@ main{position:relative;overflow:hidden}
   <button id="theme" title="Chiaro / scuro">☀ Chiaro</button>
   <div id="status">Pronto</div>
   <div id="hud"></div>
-  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgBlend" style="background:#b4bec8"></i>raccordo<i style="background:#38c6d9"></i>intersezione</div>
+  <div class="legend"><i id="lgTube" style="background:#9aa6b2"></i>rami<i id="lgBlend" style="background:#86929e"></i>raccordo<i style="background:#38c6d9"></i>intersezione</div>
 </main>
 </div>
 
@@ -2102,7 +2102,7 @@ function updateScene(){
   const pm=Y.previewMesh(model);
   // raccordo: tono appena più chiaro dei collettori; arancione solo se "Evidenzia raccordo" è attivo
   const light = document.body.classList.contains('light');
-  const tubeHex = light ? 0xc3ccd5 : 0x9aa6b2, blendHex = $('vBlend').checked ? 0xff7a1a : (light ? 0xd3dae1 : 0xb4bec8);
+  const tubeHex = light ? 0xc3ccd5 : 0x9aa6b2, blendHex = $('vBlend').checked ? 0xff7a1a : (light ? 0xb0bac4 : 0x86929e);
   matBlend.color.set(blendHex); matBlend.metalness = $('vBlend').checked ? (light ? 0.15 : 0.35) : (light ? 0.15 : 0.55); matBlend.roughness = 0.38;
   $('lgTube').style.background = '#' + tubeHex.toString(16).padStart(6, '0'); $('lgBlend').style.background = '#' + blendHex.toString(16).padStart(6, '0');
   [matTube,matBlend,matRing].forEach(m=>{ m.wireframe=$('vWire').checked; m.clippingPlanes=$('vSec').checked?[clipPlane]:[]; m.needsUpdate=true; });
