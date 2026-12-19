@@ -59,6 +59,12 @@ main{position:relative;overflow:hidden}
 #warn{color:#ffc04d;font-size:12px;margin-top:6px}
 .legend{position:absolute;right:12px;bottom:12px;font-size:11.5px;color:var(--mut);background:rgba(15,18,22,.82);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 5px -1px 10px}
+.sec{border:1px solid var(--line);border-radius:8px;padding:10px 10px 4px;margin:10px 0;background:rgba(127,140,155,.04)}
+.sec-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
+.sec-h .tag{font-weight:500}
+.sec .ctl{margin-bottom:8px}
+.sec .eq{color:var(--mut);font-size:11.5px;margin:-2px 0 6px}
+.lock{display:flex;gap:6px;align-items:center;cursor:pointer;color:var(--txt);font-size:12px;margin:-2px 0 8px}
 .fname{flex:1;background:#0f1318;border:1px solid #2c3541;color:var(--txt);border-radius:5px;padding:6px 8px;font:inherit}
 </style>
 </head>
@@ -66,21 +72,22 @@ main{position:relative;overflow:hidden}
 <div id="app">
 <aside>
   <h1>Y <b>2-in-1</b> · Generatore collettore</h1>
-  <div class="sub">2 cerchi di ingresso + 1 di uscita → Y con raccordo dedicato, esportata come solido STEP.</div>
+  <div class="sub">2 sezioni di ingresso + 1 di uscita (cerchi o ellissi, anche misti) → Y con raccordo dedicato, esportata come solido STEP.</div>
 
   <section>
-    <h2>1 · Cerchi da STEP</h2>
-    <div id="drop"><b>Trascina qui lo .stp</b> o clicca per sceglierlo<br><small>3 cerchi: 2 ingressi + 1 uscita</small></div>
+    <h2>1 · Sezioni da STEP</h2>
+    <div id="drop"><b>Trascina qui lo .stp</b> o clicca per sceglierlo<br><small>3 sezioni (cerchi o ellissi): 2 ingressi + 1 uscita</small></div>
     <input type="file" id="file" accept=".stp,.step,.STP,.STEP" hidden>
     <div class="row"><button id="demo">Usa Test per Y</button><button class="link" id="demoStp">scarica lo STEP dei 3 cerchi di esempio</button></div>
     <div id="circInfo" style="margin-top:10px"></div>
   </section>
 
   <section>
-    <h2>2 · Diametri e spessore</h2>
+    <h2>2 · Sezioni e spessore</h2>
     <div class="ctl"><label>Il diametro indicato è</label>
       <div class="seg" id="refSeg"><button data-v="1" class="on">Esterno</button><button data-v="0">Interno</button></div></div>
     <div id="ctlDiam"></div>
+    <div id="secCards"></div>
   </section>
 
   <section>
@@ -104,7 +111,7 @@ main{position:relative;overflow:hidden}
       <label><input type="checkbox" id="vEdge"> Bordi</label>
       <label><input type="checkbox" id="vIC" checked> Linea intersezione</label>
       <label><input type="checkbox" id="vWire"> Wireframe</label>
-      <label><input type="checkbox" id="vCirc" checked> Cerchi input</label>
+      <label><input type="checkbox" id="vCirc" checked> Sezioni input</label>
     </div>
     <div class="row"><button id="fit">Inquadra</button></div>
   </section>
@@ -1208,9 +1215,10 @@ function bezD(P, u) {
   for (let k = 0; k < 3; k++) r[k] = a * (P[1][k] - P[0][k]) + b * (P[2][k] - P[1][k]) + c * (P[3][k] - P[2][k]);
   return r;
 }
-function makeBranch(P0, n0, P3, n3, h0, h1, r0, r1) {
+function makeBranch(P0, n0, P3, n3, h0, h1, s0, s1) {
+  // s0/s1: sections {a, b, ex} (semi-axes, unit major-axis direction); circle = a==b
   const P = [P0, add(P0, mul(n0, h0)), sub(P3, mul(n3, h1)), P3];
-  const br = { P, r0, r1, C: [], T: [], N: [] };
+  const br = { P, a0: s0.a, b0: s0.b, a1: s1.a, b1: s1.b, C: [], T: [], N: [] };
   for (let k = 0; k <= NSAMP; k++) { const u = k / NSAMP; br.C.push(bez(P, u)); br.T.push(norm(bezD(P, u))); }
   // double reflection RMF
   br.N[0] = anyPerp(br.T[0]);
@@ -1231,9 +1239,20 @@ function makeBranch(P0, n0, P3, n3, h0, h1, r0, r1) {
     if (area2 > 1e-12) minRc = Math.min(minRc, ab * bc * ca / (2 * area2));
   }
   br.length = L; br.minRc = minRc;
+  // orientation of the major axis in the transported frame, at both ends; shortest turn (ellipse is symmetric by pi)
+  const isCirc = s => Math.abs(s.a - s.b) <= 1e-6 * Math.max(s.a, s.b);
+  const ang = (ex, k) => { const N = br.N[k], B = cross(br.T[k], N); return Math.atan2(dot(ex || N, B), dot(ex || N, N)); };
+  let th0 = isCirc(s0) ? null : ang(s0.ex, 0), th1 = isCirc(s1) ? null : ang(s1.ex, NSAMP);
+  if (th0 === null && th1 === null) { th0 = th1 = 0; } else if (th0 === null) th0 = th1; else if (th1 === null) th1 = th0;
+  let d = th1 - th0; while (d > Math.PI / 2) d -= Math.PI; while (d <= -Math.PI / 2) d += Math.PI;
+  // no twisting: if the end ellipse is turned by more than 45 deg, pair the axes the other way round
+  // (wide -> tall becomes a morph of width and height instead of a 90 deg twist)
+  if (Math.abs(d) > Math.PI / 4) { d -= Math.sign(d) * Math.PI / 2; const t = br.a1; br.a1 = br.b1; br.b1 = t; }
+  br.th0 = th0; br.dth = d;
   return br;
 }
-function radius(br, u) { return br.r0 + (br.r1 - br.r0) * smoother(u); }
+function axes(br, u) { const s = smoother(u); return { A: br.a0 + (br.a1 - br.a0) * s, B: br.b0 + (br.b1 - br.b0) * s, th: br.th0 + br.dth * s }; }
+function radius(br, u) { const x = axes(br, u); return Math.max(x.A, x.B); }   // bounding radius (warnings, limits)
 function frame(br, u) {
   u = clamp(u, 0, 1);
   let k = Math.floor(u * NSAMP); if (k >= NSAMP) k = NSAMP - 1;
@@ -1243,9 +1262,36 @@ function frame(br, u) {
   N = norm(sub(N, mul(T, dot(N, T))));
   return { C: bez(br.P, u), T, N, B: cross(T, N) };
 }
+function secFrame(br, u) {
+  const F = frame(br, u), x = axes(br, u), ct = Math.cos(x.th), st = Math.sin(x.th);
+  return { C: F.C, T: F.T, e1: add(mul(F.N, ct), mul(F.B, st)), e2: add(mul(F.N, -st), mul(F.B, ct)), A: x.A, B: x.B };
+}
 function S(br, u, v, dr) {
-  const F = frame(br, u), r = radius(br, u) + dr, c = Math.cos(v), s = Math.sin(v);
-  return [F.C[0] + r * (c * F.N[0] + s * F.B[0]), F.C[1] + r * (c * F.N[1] + s * F.B[1]), F.C[2] + r * (c * F.N[2] + s * F.B[2])];
+  const F = secFrame(br, u), a = (F.A + dr) * Math.cos(v), b = (F.B + dr) * Math.sin(v);
+  return [F.C[0] + a * F.e1[0] + b * F.e2[0], F.C[1] + a * F.e1[1] + b * F.e2[1], F.C[2] + a * F.e1[2] + b * F.e2[2]];
+}
+// closest point of a 2D ellipse (A,B) to (x,y): returns {t, d} with d signed (negative inside)
+function ellClosest(A, B, x, y) {
+  let t = Math.atan2(y / B, x / A), best = Infinity, bt = t;
+  const D = tt => { const dx = A * Math.cos(tt) - x, dy = B * Math.sin(tt) - y; return dx * dx + dy * dy; };
+  if (Math.abs(A - B) > 1e-9 * A) {
+    for (let k = 0; k < 16; k++) { const tt = t + (k - 8) * Math.PI / 8 * 0.25, dd = D(tt); if (dd < best) { best = dd; bt = tt; } }
+    t = bt;
+    for (let it = 0; it < 30; it++) {
+      const s = Math.sin(t), c = Math.cos(t);
+      const g = (B * B - A * A) * s * c + x * A * s - y * B * c, gp = (B * B - A * A) * Math.cos(2 * t) + x * A * c + y * B * s;
+      if (Math.abs(gp) < 1e-14) break;
+      let dt = -g / gp; if (gp < 0) dt = -0.1 * Math.sign(g || 1); dt = clamp(dt, -0.3, 0.3);
+      t += dt; if (Math.abs(dt) < 1e-13) break;
+    }
+  }
+  const d = Math.sqrt(D(t)), inside = (x / A) * (x / A) + (y / B) * (y / B) < 1;
+  return { t, d: inside ? -d : d };
+}
+function ellAt(br, u, P, dr) { const F = secFrame(br, u), q = sub(P, F.C); return ellClosest(F.A + dr, F.B + dr, dot(q, F.e1), dot(q, F.e2)); }
+function tubeNormal(br, u, v, dr) {
+  const h = 1e-4, sv = sub(S(br, u, v + h, dr), S(br, u, v - h, dr)), P = S(br, u, v, dr);
+  let n = norm(cross(Su(br, u, v, dr), sv)); if (dot(n, sub(P, bez(br.P, u))) < 0) n = mul(n, -1); return n;
 }
 function Su(br, u, v, dr) {
   const h = 1e-4, a = clamp(u - h, 0, 1), b = clamp(u + h, 0, 1);
@@ -1265,8 +1311,8 @@ function closestU(br, P) {
 }
 function dist2(a, b) { const x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return x * x + y * y + z * z; }
 // signed distance of point from tube B (negative = inside)
-function gTube(brB, P, dr) { const ub = closestU(brB, P); return Math.sqrt(dist2(P, bez(brB.P, ub))) - (radius(brB, ub) + dr); }
-function angleOn(br, u, P) { const F = frame(br, u); const d = sub(P, F.C); return Math.atan2(dot(d, F.B), dot(d, F.N)); }
+function gTube(brB, P, dr) { const ub = closestU(brB, P); return ellAt(brB, ub, P, dr).d; }
+function angleOn(br, u, P, dr) { return ellAt(br, u, P, dr || 0).t; }
 
 const EPS_U = 2e-3;
 // first u where generator v of A enters tube B; null if it never does before 1-EPS
@@ -1377,7 +1423,7 @@ function finishIC(brA, brB, IC, dr) {
   let prev = null;
   IC.forEach((p, j) => {
     const ub = (j === 0 || j === Nw - 1) ? 1 : closestU(brB, p.X);
-    let vb = angleOn(brB, ub, p.X);
+    let vb = angleOn(brB, ub, p.X, dr);
     if (prev !== null) { while (vb - prev > Math.PI) vb -= 2 * Math.PI; while (vb - prev < -Math.PI) vb += 2 * Math.PI; }
     prev = vb; p.ub = ub; p.vb = vb;
   });
@@ -1438,9 +1484,11 @@ function trimsSetback(brA, brB, ic, setback, umin) {
 }
 // fair the trim curves (u,v on each tube) so the shared tube/blend edges are clean, without ripples
 function fairTrims(tr, nc, umin) {
+  // only the position along the tube is faired (that is where the ripples came from); the angle comes straight from
+  // the (already smooth) intersection curve, so the trim never drifts sideways past the boundary generators
   const f = k => fairSeq(tr.map(q => q[k]), nc);
-  const ucA = f('ucA'), vA = f('vA'), ucB = f('ucB'), vB = f('vB');
-  return tr.map((q, j) => ({ ...q, ucA: clamp(ucA[j], umin, 1), vA: vA[j], ucB: clamp(ucB[j], umin, 1), vB: vB[j] }));
+  const ucA = f('ucA'), ucB = f('ucB');
+  return tr.map((q, j) => ({ ...q, ucA: clamp(ucA[j], umin, 1), ucB: clamp(ucB[j], umin, 1) }));
 }
 // Step B2: trims by rolling ball of radius R (tangency / arc mode). Returns null if R does not fit.
 function trimsBall(brA, brB, ic, R0, umin, dbg) {
@@ -1448,7 +1496,7 @@ function trimsBall(brA, brB, ic, R0, umin, dbg) {
   const dr = ic.dr, out = [];
   const fun = (C, R) => {
     const ua = closestU(brA, C), ub = closestU(brB, C);
-    return [Math.sqrt(dist2(C, bez(brA.P, ua))) - (radius(brA, ua) + dr) - R, Math.sqrt(dist2(C, bez(brB.P, ub))) - (radius(brB, ub) + dr) - R];
+    return [ellAt(brA, ua, C, dr).d - R, ellAt(brB, ub, C, dr).d - R];
   };
   const solveBall = (p) => {
     const R = R0 * p.taper;
@@ -1481,7 +1529,7 @@ function trimsBall(brA, brB, ic, R0, umin, dbg) {
     if (nf > 1e-6 * (1 + R)) return null;
     C = Cof(al, be);
     const ucA = closestU(brA, C), ucB = closestU(brB, C);
-    const vA0 = angleOn(brA, ucA, C), vB0 = angleOn(brB, ucB, C);
+    const vA0 = angleOn(brA, ucA, C, dr), vB0 = angleOn(brB, ucB, C, dr);
     const PAc = S(brA, ucA, vA0, dr), PBc = S(brB, ucB, vB0, dr);
     const inside = gTube(brB, PAc, dr) < -1e-5 * (1 + R) || gTube(brA, PBc, dr) < -1e-5 * (1 + R);
     if (ucA < umin || ucB < umin || inside || ucA > p.u + 0.05 || ucB > p.ub + 0.05) return null;
@@ -1499,7 +1547,7 @@ function trimsBall(brA, brB, ic, R0, umin, dbg) {
     const v = (p0.v + p1.v) / 2, u = uInt(brA, brB, v, dr);
     if (u === null) return true;
     const X = S(brA, u, v, dr), ub = closestU(brB, X);
-    const pm = { v, u, X, ub, vb: wrapNear(angleOn(brB, ub, X), (p0.vb + p1.vb) / 2), taper: (p0.taper + p1.taper) / 2, tc: norm(add(p0.tc, p1.tc)) };
+    const pm = { v, u, X, ub, vb: wrapNear(angleOn(brB, ub, X, dr), (p0.vb + p1.vb) / 2), taper: (p0.taper + p1.taper) / 2, tc: norm(add(p0.tc, p1.tc)) };
     const qm = solveBall(pm);
     if (!qm || !between(qm.vA, q0.vA, q1.vA, 0.02) || !between(qm.vB, q0.vB, q1.vB, 0.02)) return false;
     return seg(p0, q0, pm, qm, depth + 1) && seg(pm, qm, p1, q1, depth + 1);
@@ -1566,7 +1614,7 @@ function assembleSkin(brA, brB, ic, trims, opt) {
         const LA = 2 * opt.tension * len(sub(XA, PA)), LB = 2 * opt.tension * len(sub(XB, PB));
         const m0 = mul(TA, LA), m1 = mul(TB, -LB);
         if (opt.mode === 'g2') {
-          const nA = norm(sub(PA, bez(brA.P, q.ucA))), nB = norm(sub(PB, bez(brB.P, q.ucB)));
+          const nA = tubeNormal(brA, q.ucA, q.vA, dr), nB = tubeNormal(brB, q.ucB, q.vB, dr);
           const kA = dot(Suu(brA, q.ucA, q.vA, dr), nA) / dot(Su(brA, q.ucA, q.vA, dr), Su(brA, q.ucA, q.vA, dr));
           const kB = dot(Suu(brB, q.ucB, q.vB, dr), nB) / dot(Su(brB, q.ucB, q.vB, dr), Su(brB, q.ucB, q.vB, dr));
           cp = quinticCtrl(PA, m0, mul(nA, kA * LA * LA), PB, m1, mul(nB, kB * LB * LB));
@@ -1619,7 +1667,7 @@ function assembleSkin(brA, brB, ic, trims, opt) {
 function offsetSkin(out, brA, brB, t, mode) {
   const dr = out.dr, G = out.grids, Ns = out.Ns, Nw = out.Nw, Nt = out.Nt, map = new Map();
   const tubeN = (br, P) => {
-    const u = closestU(br, P), v = angleOn(br, u, P), h = 1e-4;
+    const u = closestU(br, P), v = angleOn(br, u, P, dr), h = 1e-4;
     const sv = sub(S(br, u, v + h, dr), S(br, u, v - h, dr));
     let n = norm(cross(Su(br, u, v, dr), sv));
     if (dot(n, sub(P, bez(br.P, u))) < 0) n = mul(n, -1);
@@ -1677,18 +1725,29 @@ function orientCircles(circ, outIdx) {
   const ins = [0, 1, 2].filter(i => i !== outIdx).map(i => circ[i]), out = circ[outIdx];
   const mid = mul(add(ins[0].c, ins[1].c), 0.5);
   let nO = norm(out.n); if (dot(nO, sub(out.c, mid)) < 0) nO = mul(nO, -1);
-  const fix = c => { let n = norm(c.n); if (dot(n, sub(out.c, c.c)) < 0) n = mul(n, -1); return { c: c.c, n, r: c.r }; };
-  return { A: fix(ins[0]), B: fix(ins[1]), O: { c: out.c, n: nO, r: out.r } };
+  const fix = c => { let n = norm(c.n); if (dot(n, sub(out.c, c.c)) < 0) n = mul(n, -1); return { ...c, n }; };
+  return { A: fix(ins[0]), B: fix(ins[1]), O: { ...out, n: nO } };
 }
 function build(circ, P) {
-  // P: {outIdx, dA, dB, dO, refOuter, t, curvIn, curvOut, mode:'arc'|'g1'|'g2'|'g0', setback, tension, radius, autoR}
-  const g = orientCircles(circ, P.outIdx);
-  const rA = P.dA / 2, rB = P.dB / 2, rO = P.dO / 2;
+  // circ[i]: {c, n, a, b, ex, kind}; P.sec[i]: {A, B, rot} full axis lengths (mm) + rotation (deg) of section i
+  // P: {outIdx, sec, refOuter, t, curvIn, curvOut, mode:'arc'|'g1'|'g2', setback, tension, radius, autoR}
+  const secs = circ.map((c, i) => {
+    const z = (P.sec && P.sec[i]) || { A: 2 * (c.a || c.r), B: 2 * (c.b || c.r), rot: 0 };
+    const n = norm(c.n); let ex = c.ex ? norm(sub(c.ex, mul(n, dot(c.ex, n)))) : anyPerp(n);
+    const r = (z.rot || 0) * Math.PI / 180; ex = add(mul(ex, Math.cos(r)), mul(cross(n, ex), Math.sin(r)));
+    let a = z.A / 2, b = z.B / 2; if (b > a) { [a, b] = [b, a]; ex = cross(n, ex); }
+    return { ...c, a, b, ex };
+  });
+  const g = orientCircles(secs, P.outIdx);
+  const sec = s => ({ a: s.a + (P.refOuter ? 0 : P.t), b: s.b + (P.refOuter ? 0 : P.t), ex: s.ex });
   const dAO = len(sub(g.O.c, g.A.c)), dBO = len(sub(g.O.c, g.B.c));
   const hOut = P.curvOut * Math.min(dAO, dBO);
-  const brA = makeBranch(g.A.c, g.A.n, g.O.c, g.O.n, P.curvIn * dAO, hOut, rA, rO);
-  const brB = makeBranch(g.B.c, g.B.n, g.O.c, g.O.n, P.curvIn * dBO, hOut, rB, rO);
-  const drOut = P.refOuter ? 0 : P.t, drIn = P.refOuter ? -P.t : 0, thick = drOut - drIn;
+  // the outer surface is modelled; the inner one is its constant offset (drOut is folded into the section axes)
+  const brA = makeBranch(g.A.c, g.A.n, g.O.c, g.O.n, P.curvIn * dAO, hOut, sec(g.A), sec(g.O));
+  const brB = makeBranch(g.B.c, g.B.n, g.O.c, g.O.n, P.curvIn * dBO, hOut, sec(g.B), sec(g.O));
+  const rA = Math.max(g.A.a, g.A.b), rB = Math.max(g.B.a, g.B.b), rO = Math.max(g.O.a, g.O.b);
+  const minAxis = Math.min(g.A.b, g.B.b, g.O.b);
+  const drOut = 0, drIn = -P.t, thick = P.t;
   const mode = P.mode || 'g1', umin = 0.06, Nw = 81;
   let icO = computeIC(brA, brB, drOut, Nw);
   const warnings = [];
@@ -1713,10 +1772,11 @@ function build(circ, P) {
   const opt = { mode, tension: P.tension };
   const outer = assembleSkin(brA, brB, icO, trO, opt);
   const inner = offsetSkin(outer, brA, brB, thick, mode);
-  const minR = Math.min(brA.minRc, brB.minRc), maxRad = Math.max(rA, rB, rO) + drOut;
+  const minR = Math.min(brA.minRc, brB.minRc), maxRad = Math.max(rA, rB, rO) + (P.refOuter ? 0 : P.t);
   if (minR < maxRad * 1.05) warnings.push(`Raggio di curvatura minimo ${minR.toFixed(1)} mm < raggio tubo: il tubo si autointerseca. Riduci la curvatura.`);
-  if (Math.min(rA, rB, rO) + drIn <= 0.5) warnings.push('Spessore troppo grande rispetto al diametro.');
-  return { g, brA, brB, outer, inner, drOut, drIn, warnings, minRc: minR, mode, Rmax, Rused };
+  if (minAxis + (P.refOuter ? -P.t : 0) <= 0.5) warnings.push('Spessore troppo grande rispetto alla sezione.');
+  const outSec = { A: 2 * Math.max(brA.a1, brA.b1), B: 2 * Math.min(brA.a1, brA.b1) };
+  return { g, brA, brB, outer, inner, drOut, drIn, warnings, minRc: minR, mode, Rmax, Rused, outSec, thick };
 }
 
 // ---------- preview mesh ----------
@@ -1742,11 +1802,13 @@ function previewMesh(model) {
   const o = model.outer.grids, i = model.inner.grids;
   parts.tubes = mk([[o.Ainn, 0], [o.Aout, 0], [o.Binn, 0], [o.Bout, 0], [i.Ainn, 1], [i.Aout, 1], [i.Binn, 1], [i.Bout, 1]]);
   parts.blend = mk([[o.Blend, 0], [i.Blend, 1]]);
-  const pos = [], idx = [], g = model.g;
-  const rr = (c, rad) => [rad + model.drIn, rad + model.drOut];
-  ringTris(g.A.c, g.A.n, ...rr(g.A.c, model.brA.r0), pos, idx, 96);
-  ringTris(g.B.c, g.B.n, ...rr(g.B.c, model.brB.r0), pos, idx, 96);
-  ringTris(g.O.c, g.O.n, ...rr(g.O.c, model.brA.r1), pos, idx, 96);
+  const pos = [], idx = [];
+  const strip = (P, Q) => { const base = pos.length / 3; for (let k = 0; k < P.length; k++) pos.push(...P[k], ...Q[k]); for (let k = 0; k < P.length - 1; k++) { const a = base + 2 * k; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } };
+  const last = a => a[a.length - 1], rev = a => a.slice().reverse();
+  for (const [Gi, Go] of [[i.Ainn, i.Aout], [i.Binn, i.Bout]]) { /* inlets */ }
+  strip(o.Ainn[0].concat(o.Aout[0]), i.Ainn[0].concat(i.Aout[0]));
+  strip(o.Binn[0].concat(o.Bout[0]), i.Binn[0].concat(i.Bout[0]));
+  strip(last(o.Aout).concat(rev(last(o.Bout))), last(i.Aout).concat(rev(last(i.Bout))));
   parts.rings = { pos, idx };
   parts.icOuter = model.outer.IC.map(p => p.X); parts.icInner = model.inner.IC.map(p => p.X);
   // edges (spigoli) of every generated face: same topology as the STEP export (12 per skin)
@@ -1909,7 +1971,17 @@ function parseSTEP(text) {
     let m = e.match(/^CIRCLE\s*\(\s*'[^']*'\s*,\s*#(\d+)\s*,\s*([-+\d.eE]+)\s*\)/i);
     if (m) {
       const ax = refs(ents[m[1]]); // point, axis, refdir
-      circles.push({ id: k, c: getPt(ax[0]), n: ax[1] ? getDir(ax[1]) : [0, 0, 1], r: Number(m[2]), src: 'CIRCLE' });
+      const r = Number(m[2]);
+      circles.push({ id: k, c: getPt(ax[0]), n: ax[1] ? getDir(ax[1]) : [0, 0, 1], a: r, b: r, r, ex: ax[2] ? getDir(ax[2]) : null, kind: 'circle', src: 'CIRCLE' });
+      continue;
+    }
+    m = e.match(/^ELLIPSE\s*\(\s*'[^']*'\s*,\s*#(\d+)\s*,\s*([-+\d.eE]+)\s*,\s*([-+\d.eE]+)\s*\)/i);
+    if (m) {
+      const ax = refs(ents[m[1]]), n = ax[1] ? getDir(ax[1]) : [0, 0, 1];
+      let a = Number(m[2]), b = Number(m[3]), ex = ax[2] ? getDir(ax[2]) : anyPerp(norm(n));
+      if (b > a) { [a, b] = [b, a]; ex = cross(norm(n), ex); }
+      const circ = Math.abs(a - b) <= 1e-4 * a;
+      circles.push({ id: k, c: getPt(ax[0]), n, a, b, r: circ ? a : (a + b) / 2, ex, kind: circ ? 'circle' : 'ellipse', src: 'ELLIPSE' });
       continue;
     }
     if (/B_SPLINE_CURVE_WITH_KNOTS/i.test(e)) {
@@ -1918,8 +1990,8 @@ function parseSTEP(text) {
   }
   // remove duplicates (same center & radius)
   const out = [];
-  circles.forEach(c => { if (!out.some(o => len(sub(o.c, c.c)) < 1e-3 && Math.abs(o.r - c.r) < 1e-3)) out.push(c); });
-  out.forEach(c => { c.c = mul(c.c, scale); c.r *= scale; c.n = norm(c.n); });
+  circles.forEach(c => { if (!out.some(o => len(sub(o.c, c.c)) < 1e-3 && Math.abs(o.a - c.a) < 1e-3 && Math.abs(o.b - c.b) < 1e-3)) out.push(c); });
+  out.forEach(c => { c.c = mul(c.c, scale); c.a *= scale; c.b *= scale; c.r *= scale; c.n = norm(c.n); if (c.ex) c.ex = norm(sub(c.ex, mul(c.n, dot(c.ex, c.n)))); });
   return out;
 }
 function bsplineCircle(e, ents, refs, nums, getPt) {
@@ -1933,25 +2005,43 @@ function bsplineCircle(e, ents, refs, nums, getPt) {
   let W = P.map(() => 1); const wM = e.match(/RATIONAL_B_SPLINE_CURVE\s*\(\s*\(([^)]*)\)/i); if (wM) W = nums(wM[1]);
   const n = P.length - 1; if (U.length !== n + deg + 2) return null;
   const pts = [];
-  for (let s = 0; s < 72; s++) {
-    const u = U[deg] + (U[n + 1] - U[deg]) * s / 72;
+  for (let s = 0; s < 144; s++) {
+    const u = U[deg] + (U[n + 1] - U[deg]) * s / 144;
     const sp = findSpan(n, deg, u, U), Nb = basisFuns(sp, u, deg, U); let x = [0, 0, 0], w = 0;
     for (let i = 0; i <= deg; i++) { const c = Nb[i] * W[sp - deg + i]; x = add(x, mul(P[sp - deg + i], c)); w += c; }
     pts.push(mul(x, 1 / w));
   }
-  return fitCircle(pts);
+  return fitConic(pts);
 }
-function fitCircle(pts) {
+// planar closed curve -> circle or ellipse (least-squares conic in the curve plane)
+function fitConic(pts) {
   const n = pts.length; let c = [0, 0, 0]; pts.forEach(p => c = add(c, p)); c = mul(c, 1 / n);
-  // plane normal via Newell
   let N = [0, 0, 0]; for (let i = 0; i < n; i++) N = add(N, cross(sub(pts[i], c), sub(pts[(i + 1) % n], c)));
   if (len(N) < 1e-9) return null; N = norm(N);
-  // closed? check endpoint distance
-  const radii = pts.map(p => len(sub(p, c))); const r = radii.reduce((a, b) => a + b, 0) / n;
-  const dev = Math.max(...radii.map(x => Math.abs(x - r)));
-  const planar = Math.max(...pts.map(p => Math.abs(dot(sub(p, c), N))));
-  if (dev > 0.01 * r + 1e-3 || planar > 0.01 * r + 1e-3) return null;
-  return { c, n: N, r };
+  const e1 = anyPerp(N), e2 = cross(N, e1);
+  const q = pts.map(p => { const d = sub(p, c); return [dot(d, e1), dot(d, e2), dot(d, N)]; });
+  const ext = Math.max(...q.map(v => Math.hypot(v[0], v[1])));
+  if (Math.max(...q.map(v => Math.abs(v[2]))) > 0.01 * ext + 1e-3) return null;      // not planar
+  // A x^2 + B xy + C y^2 + D x + E y = 1   (scaled coordinates for conditioning)
+  const sc = ext, M = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]], rhs = [0, 0, 0, 0, 0];
+  for (const v of q) { const x = v[0] / sc, y = v[1] / sc, row = [x * x, x * y, y * y, x, y]; for (let i = 0; i < 5; i++) { rhs[i] += row[i]; for (let j = 0; j < 5; j++) M[i][j] += row[i] * row[j]; } }
+  const inv = invert(M), k = inv.map(r => r.reduce((s, w, j) => s + w * rhs[j], 0));
+  const [A, B, C, D, E] = k, det = 4 * A * C - B * B;
+  if (det <= 0) return null;                                                          // not an ellipse
+  const x0 = (B * E - 2 * C * D) / det, y0 = (B * D - 2 * A * E) / det;
+  const F = A * x0 * x0 + B * x0 * y0 + C * y0 * y0 + D * x0 + E * y0 - 1;
+  const tr = A + C, df = Math.sqrt(Math.max(0, (A - C) * (A - C) + B * B)), l1 = (tr - df) / 2, l2 = (tr + df) / 2;   // l1 <= l2
+  if (l1 <= 0 || F >= 0) return null;
+  const a = Math.sqrt(-F / l1) * sc, b = Math.sqrt(-F / l2) * sc;
+  // eigenvector of the smaller eigenvalue = major axis direction
+  let vx = B / 2, vy = l1 - A; if (Math.hypot(vx, vy) < 1e-12) { vx = l1 - C; vy = B / 2; } if (Math.hypot(vx, vy) < 1e-12) { vx = 1; vy = 0; }
+  const vl = Math.hypot(vx, vy); vx /= vl; vy /= vl;
+  const center = add(c, add(mul(e1, x0 * sc), mul(e2, y0 * sc))), ex = norm(add(mul(e1, vx), mul(e2, vy)));
+  // fit quality: every sample must lie on the fitted ellipse
+  let dev = 0; for (const v of q) { const d = sub(add(c, add(mul(e1, v[0]), mul(e2, v[1]))), center); dev = Math.max(dev, Math.abs(ellClosest(a, b, dot(d, ex), dot(d, cross(N, ex))).d)); }
+  if (dev > 0.005 * b + 1e-3) return null;
+  const circ = Math.abs(a - b) <= 2e-4 * a + 1e-4;
+  return circ ? { c: center, n: N, a: (a + b) / 2, b: (a + b) / 2, r: (a + b) / 2, ex, kind: 'circle' } : { c: center, n: N, a, b, r: (a + b) / 2, ex, kind: 'ellipse' };
 }
 function guessOutlet(circ) {
   // outlet = circle not in the closest pair
@@ -1977,9 +2067,6 @@ let circles = null, P = null, model = null, lastGood = null;
 const MODE_HINT = { arc:'Fillet ad arco a raggio costante: curva subito, raggio massimo possibile.',
   g1:'Blend tangente (G1): scegli quanto arretrare dalla linea d’intersezione e quanto allungare.', g2:'Blend a curvatura continua (G2): stessi comandi del G1, attacco più morbido e riflessi continui.' };
 const defs = {
-  dA:      {grp:'ctlDiam',  label:'Ø ingresso 1', unit:'mm', step:0.1},
-  dB:      {grp:'ctlDiam',  label:'Ø ingresso 2', unit:'mm', step:0.1},
-  dO:      {grp:'ctlDiam',  label:'Ø uscita',     unit:'mm', step:0.1},
   t:       {grp:'ctlDiam',  label:'Spessore (costante)', unit:'mm', min:0.3, max:6, step:0.05, hint:'la Y è modellata all’esterno; l’interno è un controspessore costante (offset) ovunque, raccordo compreso'},
   curvIn:  {grp:'ctlShape', label:'Curvatura in partenza', unit:'', min:0.05, max:0.95, step:0.01, hint:'lunghezza tangente all’ingresso (× distanza)'},
   curvOut: {grp:'ctlShape', label:'Curvatura in arrivo',   unit:'', min:0.05, max:0.95, step:0.01, hint:'lunghezza tangente all’uscita: più alta = rami paralleli più a lungo'},
@@ -2012,37 +2099,70 @@ function syncControls(){
 }
 $('modeSeg').addEventListener('click', e=>{ const m=e.target.dataset.m; if(!m) return; P.mode=m; syncControls(); schedule(); });
 $('autoR').addEventListener('change', ()=>{ P.autoR=$('autoR').checked; syncControls(); schedule(); });
-$('refSeg').addEventListener('click', e=>{ if(!e.target.dataset.v) return; P.refOuter = e.target.dataset.v==='1'; syncControls(); schedule(); });
+$('refSeg').addEventListener('click', e=>{ if(!e.target.dataset.v) return; P.refOuter = e.target.dataset.v==='1'; syncControls(); if (circles) buildSecCards(); schedule(); });
 
 // ---------------- load circles ----------------
 function setCircles(c, src){
-  if (c.length !== 3) { status(`Trovati ${c.length} cerchi nel file: ne servono esattamente 3.`, true); renderCircInfo(c); return; }
+  c = c.map(x=>({ ...x, a: x.a ?? x.r, b: x.b ?? x.r, kind: x.kind || 'circle' }));
+  if (c.length !== 3) { status(`Trovate ${c.length} sezioni nel file (cerchi/ellissi): ne servono esattamente 3.`, true); circles=null; renderCircInfo(c); return; }
   circles = c;
   const outIdx = Y.guessOutlet(c);
-  const ins = [0,1,2].filter(i=>i!==outIdx);
-  P = { outIdx, dA:2*c[ins[0]].r, dB:2*c[ins[1]].r, dO:2*c[outIdx].r, refOuter:true, t:0.8,
+  P = { outIdx, sec: c.map(x=>({ A:2*x.a, B:2*x.b, rot:0, lock:false, ratio:x.b/x.a })), refOuter:true, t:0.8,
         curvIn:0.4, curvOut:0.35, setback:10, tension:0.8, mode:(P&&P.mode)||'g1', autoR:true, radius:2 };
-  setDiamRanges();
-  syncControls(); renderCircInfo(c); rebuild(true);
+  defs.radius._min=0.1; defs.radius._max=5;
+  syncControls(); renderCircInfo(c); buildSecCards(); rebuild(true);
   status('Caricato: '+src);
 }
-function setDiamRanges(){
-  const ins=[0,1,2].filter(i=>i!==P.outIdx);
-  const hi = circles[ins[0]].c[2] >= circles[ins[1]].c[2];
-  const pos = j => Math.abs(circles[ins[0]].c[2]-circles[ins[1]].c[2])<1e-6 ? '' : ((j===0)===hi ? ' · sopra' : ' · sotto');
-  if ($('l_dA')) { $('l_dA').textContent=`Ø ingresso #${ins[0]+1}${pos(0)}`; $('l_dB').textContent=`Ø ingresso #${ins[1]+1}${pos(1)}`; $('l_dO').textContent=`Ø uscita #${P.outIdx+1}`; }
-  const rng=(k,r)=>{ defs[k]._min=+(r*1.0).toFixed(1); defs[k]._max=+(r*3.0).toFixed(1); };
-  defs.radius._min=0.1; defs.radius._max=5;
-  rng('dA',circles[ins[0]].r); rng('dB',circles[ins[1]].r); rng('dO',circles[P.outIdx].r);
+// ---------------- section cards: one per section, sliders depend on its type ----------------
+function secName(i){
+  if (i===P.outIdx) return 'Uscita';
+  const ins=[0,1,2].filter(k=>k!==P.outIdx), j=ins.indexOf(i), dz=circles[ins[0]].c[2]-circles[ins[1]].c[2];
+  if (Math.abs(dz)<1e-6) return 'Ingresso '+(j+1);
+  return ((j===0)===(dz>0)) ? 'Ingresso sopra' : 'Ingresso sotto';
+}
+function buildSecCards(){
+  const box=$('secCards'); box.innerHTML='';
+  const order=[0,1,2].filter(i=>i!==P.outIdx).concat([P.outIdx]);
+  for (const i of order){
+    const c=circles[i], z=P.sec[i], ell=c.kind==='ellipse', card=document.createElement('div'); card.className='sec';
+    const sl=(key,label,unit,min,max,step)=>`<div class="ctl"><label><span>${label}</span><span><input type="number" data-k="${key}" step="${step}"> <small>${unit}</small></span></label><input type="range" data-k="${key}" min="${min}" max="${max}" step="${step}"></div>`;
+    const A0=2*c.a, B0=2*c.b;
+    card.innerHTML=`<div class="sec-h"><span>${secName(i)} <span style="color:var(--mut);font-weight:400">#${i+1}</span></span><span class="tag ${i===P.outIdx?'out':''}">${ell?'Ellisse':'Cerchio'}</span></div>`+
+      (ell ? sl('A','Asse maggiore','mm',(A0*0.5).toFixed(1),(A0*1.5).toFixed(1),0.1)+sl('B','Asse minore','mm',(B0*0.5).toFixed(1),(B0*1.5).toFixed(1),0.1)+
+             `<label class="lock"><input type="checkbox" data-k="lock"> Blocca rapporto tra gli assi</label>`+sl('rot','Rotazione','°',-90,90,1)
+           : sl('A','Diametro','mm',(A0*0.5).toFixed(1),(A0*1.5).toFixed(1),0.1))+
+      `<div class="eq"></div>`;
+    box.appendChild(card);
+    const get=k=>[...card.querySelectorAll(`[data-k="${k}"]`)];
+    const refresh=()=>{
+      for (const k of ['A','B','rot']) get(k).forEach(el=>{ el.value = el.type==='range' ? z[k] : (k==='rot'? z[k].toFixed(0) : z[k].toFixed(2)); });
+      get('lock').forEach(el=>el.checked=!!z.lock);
+      const lab = P.refOuter?'esterno':'interno';
+      card.querySelector('.eq').textContent = ell ? `Ø equivalente (stessa area, ${lab}): ${Math.sqrt(z.A*z.B).toFixed(2)} mm · rapporto ${(z.B/z.A).toFixed(3)}` : `Ø ${lab}: ${z.A.toFixed(2)} mm`;
+    };
+    const setVal=(k,v)=>{
+      if (!isFinite(v)) return;
+      if (!ell && k==='A'){ z.A=z.B=v; }
+      else if (k==='A'){ z.A=v; if (z.lock) z.B=v*z.ratio; }
+      else if (k==='B'){ z.B=v; if (z.lock) z.A=v/z.ratio; }
+      else z[k]=v;
+      if (!z.lock && ell) z.ratio=z.B/z.A;
+      refresh(); schedule();
+    };
+    for (const k of ['A','B','rot']) get(k).forEach(el=>{
+      el.addEventListener(el.type==='range'?'input':'change', ()=>{ let v=+el.value; if (el.type==='number'){ const r=get(k).find(x=>x.type==='range'); if (r){ if (v>+r.max) r.max=v; if (v<+r.min) r.min=v; } } setVal(k,v); });
+    });
+    get('lock').forEach(el=>el.addEventListener('change',()=>{ z.lock=el.checked; z.ratio=z.B/z.A; refresh(); }));
+    refresh();
+  }
 }
 function renderCircInfo(c){
-  let h = `<table><tr><th>#</th><th>Ø mm</th><th>centro (x, y, z)</th><th></th></tr>`;
-  c.forEach((ci,i)=>{ h += `<tr><td>${i+1}</td><td class="num">${(2*ci.r).toFixed(2)}</td><td class="num">${ci.c.map(v=>v.toFixed(1)).join(', ')}</td><td>${P&&i===P.outIdx?'<span class="tag out">uscita</span>':'<span class="tag">ingresso</span>'}</td></tr>`; });
+  let h = `<table><tr><th>#</th><th>sezione mm</th><th>centro (x, y, z)</th><th></th></tr>`;
+  c.forEach((ci,i)=>{ h += `<tr><td>${i+1}</td><td class="num">${ci.kind==='ellipse'?`⬭ ${(2*ci.a).toFixed(1)}×${(2*ci.b).toFixed(1)}`:`Ø ${(2*(ci.a??ci.r)).toFixed(2)}`}</td><td class="num">${ci.c.map(v=>v.toFixed(1)).join(', ')}</td><td>${P&&i===P.outIdx?'<span class="tag out">uscita</span>':'<span class="tag">ingresso</span>'}</td></tr>`; });
   h += `</table>`;
-  if (c.length===3) h += `<div class="row"><span style="color:var(--mut)">Cerchio di uscita:</span><select id="outSel">${c.map((_,i)=>`<option value="${i}" ${P&&i===P.outIdx?'selected':''}>#${i+1}</option>`).join('')}</select></div>`;
+  if (c.length===3) h += `<div class="row"><span style="color:var(--mut)">Sezione di uscita:</span><select id="outSel">${c.map((_,i)=>`<option value="${i}" ${P&&i===P.outIdx?'selected':''}>#${i+1}</option>`).join('')}</select></div>`;
   $('circInfo').innerHTML = h;
-  const s = $('outSel'); if (s) s.onchange = ()=>{ P.outIdx=+s.value; const ins=[0,1,2].filter(i=>i!==P.outIdx);
-    P.dA=2*circles[ins[0]].r; P.dB=2*circles[ins[1]].r; P.dO=2*circles[P.outIdx].r; setDiamRanges(); syncControls(); renderCircInfo(circles); rebuild(true); };
+  const s = $('outSel'); if (s) s.onchange = ()=>{ P.outIdx=+s.value; syncControls(); renderCircInfo(circles); buildSecCards(); rebuild(true); };
 }
 function readFile(f){
   const rd = new FileReader();
@@ -2060,9 +2180,9 @@ document.body.addEventListener('drop',e=>{ e.preventDefault(); const f=e.dataTra
 
 const nrm = v=>{ const l=Math.hypot(...v); return v.map(x=>x/l); };
 // Y predefinita: i 3 cerchi del file "Test per Y" (Rhino) — uscita Ø55, ingressi Ø52 paralleli a ~5 mm
-const DEMO = [ {c:[-76291.586997,-15618.660621,-175.222708],n:[-0.707106781,-0.707106781,0],r:27.5},
-  {c:[-76418.295451,-15745.643349,-172.64198],n:[0.759425581,0.645520503,-0.081092953],r:26},
-  {c:[-76381.476843,-15789.056789,-173.422227],n:[0.759425581,0.645520503,-0.081092953],r:26} ];
+const DEMO = [ {c:[-76291.586997,-15618.660621,-175.222708],n:[-0.707106781,-0.707106781,0],r:27.5,a:27.5,b:27.5,kind:'circle'},
+  {c:[-76418.295451,-15745.643349,-172.64198],n:[0.759425581,0.645520503,-0.081092953],r:26,a:26,b:26,kind:'circle'},
+  {c:[-76381.476843,-15789.056789,-173.422227],n:[0.759425581,0.645520503,-0.081092953],r:26,a:26,b:26,kind:'circle'} ];
 $('demo').onclick=()=>setCircles(DEMO.map(c=>({...c})), 'Test per Y (predefinito)');
 $('demoStp').onclick=()=>download('cerchi_esempio.stp', circlesSTEP(DEMO));
 function circlesSTEP(cs){
@@ -2116,9 +2236,11 @@ function updateScene(){
   group.add(mesh(pm.tubes,matTube), mesh(pm.blend,matBlend), mesh(pm.rings,matRing));
   if ($('vEdge').checked) pm.edges.forEach(e => { const l = line(e, 0x55606c); l.material.clippingPlanes = $('vSec').checked ? [clipPlane] : []; l.renderOrder = 2; group.add(l); });
   if ($('vIC').checked){ group.add(line(pm.icOuter,0x38c6d9)); group.add(line(pm.icInner,0x2a8fa0)); }
-  if ($('vCirc').checked) circles.forEach(c=>{ const n=c.n, a=Math.abs(n[0])<0.9?[1,0,0]:[0,1,0];
-    const e1=nrm([n[1]*a[2]-n[2]*a[1],n[2]*a[0]-n[0]*a[2],n[0]*a[1]-n[1]*a[0]]), e2=[n[1]*e1[2]-n[2]*e1[1],n[2]*e1[0]-n[0]*e1[2],n[0]*e1[1]-n[1]*e1[0]];
-    const pts=[]; for(let k=0;k<=96;k++){const t=2*Math.PI*k/96; pts.push([0,1,2].map(i=>c.c[i]+c.r*(Math.cos(t)*e1[i]+Math.sin(t)*e2[i])));}
+  const X=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]];
+  if ($('vCirc').checked) circles.forEach((c,ci)=>{ const n=nrm(c.n), z=P.sec[ci];
+    let e1 = c.ex ? nrm(c.ex) : nrm(X(n, Math.abs(n[0])<0.9?[1,0,0]:[0,1,0]));
+    const r=(z.rot||0)*Math.PI/180, ne=X(n,e1), e1r=nrm(e1.map((v,i)=>v*Math.cos(r)+ne[i]*Math.sin(r))), e2=X(n,e1r);
+    const pts=[]; for(let k=0;k<=128;k++){const t=2*Math.PI*k/128; pts.push([0,1,2].map(i=>c.c[i]+z.A/2*Math.cos(t)*e1r[i]+z.B/2*Math.sin(t)*e2[i]));}
     circGroup.add(line(pts,0xffb347)); });
 }
 function fit(){
@@ -2176,7 +2298,7 @@ function hud(){
    <div><span class="k">Lunghezza asse ramo A / B</span><b>${m.brA.length.toFixed(1)} / ${m.brB.length.toFixed(1)} mm</b></div>
    <div><span class="k">Raggio curvatura min asse</span><b>${m.minRc.toFixed(1)} mm</b></div>
    <div><span class="k">Raccordo</span><b>${{arc:'Arco R max',g1:'Tangenza G1',g2:'Curvatura G2'}[m.mode]}${m.mode!=='arc'?` · arretr. ${P.setback} mm · allung. ${P.tension.toFixed(2)}`:''}${m.mode==='arc'?` · R ${m.Rused.toFixed(2)} est / ${(m.Rused+m.drOut-m.drIn).toFixed(2)} int`:''}</b></div>
-   <div><span class="k">Ø est. / int. uscita</span><b>${(2*(m.brA.r1+m.drOut)).toFixed(2)} / ${(2*(m.brA.r1+m.drIn)).toFixed(2)} mm</b></div>`;
+   <div><span class="k">Uscita est. / int.</span><b>${ Math.abs(m.outSec.A-m.outSec.B)<1e-6 ? `Ø ${m.outSec.A.toFixed(2)} / Ø ${(m.outSec.A-2*m.thick).toFixed(2)}` : `${m.outSec.A.toFixed(1)}×${m.outSec.B.toFixed(1)} / ${(m.outSec.A-2*m.thick).toFixed(1)}×${(m.outSec.B-2*m.thick).toFixed(1)}` } mm</b></div>`;
 }
 function status(msg,err){ const s=$('status'); s.textContent=msg; s.classList.toggle('err',!!err); }
 
